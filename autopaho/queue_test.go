@@ -119,7 +119,7 @@ func TestQueuedMessages(t *testing.T) {
 			conn, tsDone, err = ts.Connect(ctx)
 			return conn, err
 		},
-		OnConnectionUp: func(*ConnectionManager, *paho.Connack) {
+		OnConnectionUp: func(ConnectionManager, *paho.Connack) {
 			connectCount++
 			if connectCount == 1 {
 				close(pahoConnUpChan)
@@ -143,7 +143,8 @@ func TestQueuedMessages(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), longestDelay)
 	defer cancel()
-	cm, err := NewConnection(ctx, config)
+	cmInterface, err := NewConnection(ctx, config)
+	cm := cmInterface.(*connectionManager)
 	if err != nil {
 		t.Fatalf("expected NewConnection success: %s", err)
 	}

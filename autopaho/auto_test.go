@@ -91,7 +91,7 @@ func TestDisconnect(t *testing.T) {
 			tsDone = done
 			return conn, err
 		},
-		OnConnectionUp: func(*ConnectionManager, *paho.Connack) { pahoConnUpChan <- struct{}{} },
+		OnConnectionUp: func(ConnectionManager, *paho.Connack) { pahoConnUpChan <- struct{}{} },
 		Debug:          logger,
 		PahoDebug:      logger,
 		PahoErrors:     logger,
@@ -206,7 +206,7 @@ func TestReconnect(t *testing.T) {
 			}
 			return conn, err
 		},
-		OnConnectionUp: func(*ConnectionManager, *paho.Connack) { pahoConnUpChan <- struct{}{} },
+		OnConnectionUp: func(ConnectionManager, *paho.Connack) { pahoConnUpChan <- struct{}{} },
 		Debug:          logger,
 		PahoDebug:      logger,
 		PahoErrors:     logger,
@@ -320,7 +320,7 @@ func TestBasicPubSub(t *testing.T) {
 			logger.Println("connection up")
 			return conn, err
 		},
-		OnConnectionUp: func(*ConnectionManager, *paho.Connack) { pahoConnUpChan <- struct{}{} },
+		OnConnectionUp: func(ConnectionManager, *paho.Connack) { pahoConnUpChan <- struct{}{} },
 		Debug:          logger,
 		PahoDebug:      logger,
 		PahoErrors:     logger,
@@ -464,7 +464,7 @@ func TestAuthenticate(t *testing.T) {
 			}
 			return conn, err
 		},
-		OnConnectionUp: func(*ConnectionManager, *paho.Connack) { pahoConnUpChan <- struct{}{} },
+		OnConnectionUp: func(ConnectionManager, *paho.Connack) { pahoConnUpChan <- struct{}{} },
 		Debug:          logger,
 		PahoDebug:      logger,
 		PahoErrors:     logger,
