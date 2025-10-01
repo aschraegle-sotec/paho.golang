@@ -94,7 +94,7 @@ func TestDisconnectAfterOutgoingPublish(t *testing.T) {
 			logger.Println("connection up")
 			return conn, err
 		},
-		OnConnectionUp: func(*ConnectionManager, *paho.Connack) {
+		OnConnectionUp: func(ConnectionManager, *paho.Connack) {
 			if connectCount == 1 {
 				pahoConnUpChan <- struct{}{}
 			}
@@ -260,7 +260,7 @@ func TestQueueResume(t *testing.T) {
 			logger.Println("connection up")
 			return conn, err
 		},
-		OnConnectionUp: func(*ConnectionManager, *paho.Connack) {
+		OnConnectionUp: func(ConnectionManager, *paho.Connack) {
 			if connectCount == 1 {
 				pahoConnUpChan <- struct{}{}
 			}

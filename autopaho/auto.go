@@ -58,7 +58,7 @@ type WebSocketConfig struct {
 
 type PublishReceived struct {
 	paho.PublishReceived
-	ConnectionManager *ConnectionManager
+	ConnectionManager ConnectionManager
 }
 
 // ClientConfig adds a few values, required to manage the connection, to the standard paho.ClientConfig (note that
@@ -87,9 +87,9 @@ type ClientConfig struct {
 	// To fix, use packets.NewThreadSafeConn wrapper or extend the custom net.Conn struct with sync.Locker.
 	AttemptConnection func(context.Context, ClientConfig, *url.URL) (net.Conn, error)
 
-	OnConnectionUp   func(*ConnectionManager, *paho.Connack) // Called when a connection is made (including reconnection). Connection Manager passed to simplify subscriptions. Supplied function must not block.
-	OnConnectionDown func() bool                             // Only called after the connection that resulted in OnConnectionUp is dropped. Returning false will cause autopaho to cease attempting to connect. Supplied function must not block.
-	OnConnectError   func(error)                             // Called (within a goroutine) whenever a connection attempt fails. Will wrap autopaho.ConnackError on server deny.
+	OnConnectionUp   func(ConnectionManager, *paho.Connack) // Called when a connection is made (including reconnection). Connection Manager passed to simplify subscriptions. Supplied function must not block.
+	OnConnectionDown func() bool                            // Only called after the connection that resulted in OnConnectionUp is dropped. Returning false will cause autopaho to cease attempting to connect. Supplied function must not block.
+	OnConnectError   func(error)                            // Called (within a goroutine) whenever a connection attempt fails. Will wrap autopaho.ConnackError on server deny.
 
 	Debug      log.Logger // By default set to NOOPLogger{},set to a logger for debugging info
 	Errors     log.Logger // By default set to NOOPLogger{},set to a logger for errors
@@ -113,8 +113,20 @@ type ClientConfig struct {
 	paho.ClientConfig
 }
 
+type ConnectionManager interface {
+	Authenticate(ctx context.Context, a *paho.Auth) (*paho.AuthResponse, error)
+	Subscribe(ctx context.Context, s *paho.Subscribe) (*paho.Suback, error)
+	Unsubscribe(ctx context.Context, u *paho.Unsubscribe) (*paho.Unsuback, error)
+	Publish(ctx context.Context, p *paho.Publish) (*paho.PublishResponse, error)
+	PublishViaQueue(ctx context.Context, p *QueuePublish) error
+	Disconnect(ctx context.Context) error
+	AwaitConnection(ctx context.Context) error
+	TerminateConnectionForTest()
+	Done() <-chan struct{}
+}
+
 // ConnectionManager manages the connection with the server and provides the ability to publish messages
-type ConnectionManager struct {
+type connectionManager struct {
 	cli      *paho.Client  // The client will only be set when the connection is up (only updated within NewServerConnection goRoutine)
 	connUp   chan struct{} // Channel is closed when the connection is up (only valid if cli == nil; must lock Mu to read)
 	connDown chan struct{} // Channel is closed when the connection is down (only valid if cli != nil; must lock Mu to read)
@@ -242,7 +254,7 @@ func (cfg *ClientConfig) buildConnectPacket(firstConnection bool, serverURL *url
 }
 
 // NewConnection creates a connection manager and begins the connection process (will retry until the context is cancelled)
-func NewConnection(ctx context.Context, cfg ClientConfig) (*ConnectionManager, error) {
+func NewConnection(ctx context.Context, cfg ClientConfig) (ConnectionManager, error) {
 	if cfg.Debug == nil {
 		cfg.Debug = log.NOOPLogger{}
 	}
@@ -275,7 +287,7 @@ func NewConnection(ctx context.Context, cfg ClientConfig) (*ConnectionManager, e
 		cfg.Session = state.NewInMemory()
 	}
 	innerCtx, cancel := context.WithCancel(ctx)
-	c := ConnectionManager{
+	c := connectionManager{
 		cli:       nil,
 		connUp:    make(chan struct{}),
 		cfg:       cfg,
@@ -373,7 +385,7 @@ func NewConnection(ctx context.Context, cfg ClientConfig) (*ConnectionManager, e
 }
 
 // Disconnect closes the connection (if one is up) and shuts down any active processes before returning
-func (c *ConnectionManager) Disconnect(ctx context.Context) error {
+func (c *connectionManager) Disconnect(ctx context.Context) error {
 	c.cancelCtx()
 	select {
 	case <-c.done: // wait for goroutine to exit
@@ -385,14 +397,14 @@ func (c *ConnectionManager) Disconnect(ctx context.Context) error {
 
 // Done returns a channel that will be closed when the connection handler has shutdown cleanly
 // Note: We cannot currently tell when the mqtt has fully shutdown (so it may still be in the process of closing down)
-func (c *ConnectionManager) Done() <-chan struct{} {
+func (c *connectionManager) Done() <-chan struct{} {
 	return c.done
 }
 
 // AwaitConnection will return when the connection comes up or the context is cancelled (only returns an error
 // if context is cancelled). If you require more complex connection management then consider using the OnConnectionUp
 // callback.
-func (c *ConnectionManager) AwaitConnection(ctx context.Context) error {
+func (c *connectionManager) AwaitConnection(ctx context.Context) error {
 	c.mu.Lock()
 	ch := c.connUp
 	c.mu.Unlock()
@@ -412,7 +424,7 @@ func (c *ConnectionManager) AwaitConnection(ctx context.Context) error {
 // then relies on the client AuthHandler managing any further requests from the
 // server until either a successful Auth packet is passed back, or a Disconnect
 // is received.
-func (c *ConnectionManager) Authenticate(ctx context.Context, a *paho.Auth) (*paho.AuthResponse, error) {
+func (c *connectionManager) Authenticate(ctx context.Context, a *paho.Auth) (*paho.AuthResponse, error) {
 	c.mu.Lock()
 	cli := c.cli
 	c.mu.Unlock()
@@ -427,7 +439,7 @@ func (c *ConnectionManager) Authenticate(ctx context.Context, a *paho.Auth) (*pa
 // It is passed a pre-prepared Subscribe packet and blocks waiting for
 // a response Suback, or for the timeout to fire. Any response Suback
 // is returned from the function, along with any errors.
-func (c *ConnectionManager) Subscribe(ctx context.Context, s *paho.Subscribe) (*paho.Suback, error) {
+func (c *connectionManager) Subscribe(ctx context.Context, s *paho.Subscribe) (*paho.Suback, error) {
 	c.mu.Lock()
 	cli := c.cli
 	c.mu.Unlock()
@@ -442,7 +454,7 @@ func (c *ConnectionManager) Subscribe(ctx context.Context, s *paho.Subscribe) (*
 // It is passed a pre-prepared Unsubscribe packet and blocks waiting for
 // a response Unsuback, or for the timeout to fire. Any response Unsuback
 // is returned from the function, along with any errors.
-func (c *ConnectionManager) Unsubscribe(ctx context.Context, u *paho.Unsubscribe) (*paho.Unsuback, error) {
+func (c *connectionManager) Unsubscribe(ctx context.Context, u *paho.Unsubscribe) (*paho.Unsuback, error) {
 	c.mu.Lock()
 	cli := c.cli
 	c.mu.Unlock()
@@ -457,7 +469,7 @@ func (c *ConnectionManager) Unsubscribe(ctx context.Context, u *paho.Unsubscribe
 // It is passed a pre-prepared `PUBLISH` packet and blocks waiting for the appropriate response,
 // or for the timeout to fire.
 // Any response message is returned from the function, along with any errors.
-func (c *ConnectionManager) Publish(ctx context.Context, p *paho.Publish) (*paho.PublishResponse, error) {
+func (c *connectionManager) Publish(ctx context.Context, p *paho.Publish) (*paho.PublishResponse, error) {
 	c.mu.Lock()
 	cli := c.cli
 	c.mu.Unlock()
@@ -485,7 +497,7 @@ type QueuePublish struct {
 //   - Set SessionExpiryInterval such that sessions will outlive anticipated outages (this impacts inflight messages only)
 //   - Set ClientConfig.Session to a session manager with persistent storage
 //   - Set ClientConfig.Queue to a queue with persistent storage
-func (c *ConnectionManager) PublishViaQueue(ctx context.Context, p *QueuePublish) error {
+func (c *connectionManager) PublishViaQueue(ctx context.Context, p *QueuePublish) error {
 	var b bytes.Buffer
 	if _, err := p.Packet().WriteTo(&b); err != nil {
 		return err
@@ -495,7 +507,7 @@ func (c *ConnectionManager) PublishViaQueue(ctx context.Context, p *QueuePublish
 
 // TerminateConnectionForTest closes the active connection (if any). This function is intended for testing only, it
 // simulates connection loss which supports testing QOS1 and 2 message delivery.
-func (c *ConnectionManager) TerminateConnectionForTest() {
+func (c *connectionManager) TerminateConnectionForTest() {
 	c.mu.Lock()
 	if c.cli != nil {
 		c.cli.TerminateConnectionForTest()
@@ -506,7 +518,7 @@ func (c *ConnectionManager) TerminateConnectionForTest() {
 // AddOnPublishReceived adds a function that will be called when a PUBLISH is received
 // The new function will be called after any functions already in the list
 // Returns a function that can be called to remove the callback
-func (c *ConnectionManager) AddOnPublishReceived(f func(PublishReceived) (bool, error)) func() {
+func (c *connectionManager) AddOnPublishReceived(f func(PublishReceived) (bool, error)) func() {
 	// Removing a handler is a bit tricky because the connection may have dropped and been reestablished
 	// The current approach is to leave the handler in place but turn it into a no-op (this could be improved!)
 	isActive := true
@@ -538,7 +550,7 @@ func (c *ConnectionManager) AddOnPublishReceived(f func(PublishReceived) (bool, 
 
 // managePublishQueue sends messages from the publish queue.
 // blocks until the context is cancelled.
-func (c *ConnectionManager) managePublishQueue(ctx context.Context) error {
+func (c *connectionManager) managePublishQueue(ctx context.Context) error {
 connectionLoop:
 	for {
 		c.debug.Println("queue AwaitConnection")

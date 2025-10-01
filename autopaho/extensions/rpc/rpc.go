@@ -29,13 +29,13 @@ import (
 // MQTT v5 client
 type Handler struct {
 	sync.Mutex
-	cm            *autopaho.ConnectionManager
+	cm            autopaho.ConnectionManager
 	correlData    map[string]chan *paho.Publish
 	responseTopic string
 }
 
 type HandlerOpts struct {
-	Conn             *autopaho.ConnectionManager
+	Conn             autopaho.ConnectionManager
 	Router           paho.Router
 	ResponseTopicFmt string
 	ClientID         string

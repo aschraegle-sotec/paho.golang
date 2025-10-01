@@ -61,7 +61,7 @@ func main() {
 		CleanStartOnInitialConnection: false, // the default
 		SessionExpiryInterval:         60,    // Session remains live 60 seconds after disconnect
 		ReconnectBackoff:              autopaho.NewConstantBackoff(cfg.connectRetryDelay),
-		OnConnectionUp:                func(*autopaho.ConnectionManager, *paho.Connack) { fmt.Println("mqtt connection up") },
+		OnConnectionUp:                func(autopaho.ConnectionManager, *paho.Connack) { fmt.Println("mqtt connection up") },
 		OnConnectError:                func(err error) { fmt.Printf("error whilst attempting connection: %s\n", err) },
 		Debug:                         log.NOOPLogger{},
 		ClientConfig: paho.ClientConfig{

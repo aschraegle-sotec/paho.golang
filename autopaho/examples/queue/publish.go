@@ -77,7 +77,7 @@ func publish(ctx context.Context, serverURL *url.URL, msgCount uint64) {
 		KeepAlive:                     20,   // Keepalive message should be sent every 20 seconds
 		CleanStartOnInitialConnection: true, // Previous tests should not contaminate this one!
 		SessionExpiryInterval:         60,   // If connection drops we want session to remain live whilst we reconnect
-		OnConnectionUp: func(cm *autopaho.ConnectionManager, connAck *paho.Connack) {
+		OnConnectionUp: func(cm autopaho.ConnectionManager, connAck *paho.Connack) {
 			fmt.Println("publish: mqtt connection up")
 		},
 		OnConnectError: func(err error) { fmt.Printf("publish: error whilst attempting connection: %s\n", err) },

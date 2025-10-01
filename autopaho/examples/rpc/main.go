@@ -59,7 +59,7 @@ func listener(ctx context.Context, cliCfg autopaho.ClientConfig, topic string, q
 	// Subscribing in OnConnectionUp is the recommended approach because this ensures the subscription is reestablished
 	// following reconnection (the subscription should survive `cliCfg.SessionExpiryInterval` after disconnection,
 	// but in this case that is 0, and it's safer if we don't assume the session survived anyway).
-	cliCfg.OnConnectionUp = func(cm *autopaho.ConnectionManager, connAck *paho.Connack) {
+	cliCfg.OnConnectionUp = func(cm autopaho.ConnectionManager, connAck *paho.Connack) {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Duration(5*time.Second))
 		defer cancel()
 		if _, err := cm.Subscribe(ctx, &paho.Subscribe{
@@ -168,7 +168,7 @@ func main() {
 	initialSubscriptionMade := make(chan struct{}) // Closed when subscription made (otherwise we might send request before subscription in place)
 	var initialSubscriptionOnce sync.Once          // We only want to close the above once!
 
-	cliCfg.OnConnectionUp = func(cm *autopaho.ConnectionManager, connAck *paho.Connack) {
+	cliCfg.OnConnectionUp = func(cm autopaho.ConnectionManager, connAck *paho.Connack) {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Duration(5*time.Second))
 		defer cancel()
 		if _, err := cm.Subscribe(ctx, &paho.Subscribe{
